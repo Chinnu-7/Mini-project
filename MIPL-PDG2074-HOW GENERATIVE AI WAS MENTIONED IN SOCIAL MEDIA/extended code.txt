@@ -1,0 +1,178 @@
+import pandas as pd
+import nltk
+import re
+from nltk.corpus import stopwords
+from sklearn.feature_extraction.text import CountVectorizer
+from sklearn.decomposition import LatentDirichletAllocation
+import matplotlib.pyplot as plt
+from wordcloud import WordCloud
+import seaborn as sns
+from textblob import TextBlob
+from sklearn.cluster import KMeans
+import plotly.express as px
+
+# Step 1: Load the dataset
+data = pd.read_csv('generativeaiopinion.csv')
+
+# Step 2: Preprocessing function
+nltk.download('stopwords')
+stop_words = set(stopwords.words('english'))
+
+def preprocess_text(text):
+    # Remove non-alphabetical characters and convert to lower case
+    text = re.sub(r'[^a-zA-Z\s]', '', text, re.I)
+    text = text.lower()
+    
+    # Tokenize and remove stopwords
+    tokens = text.split()
+    tokens = [word for word in tokens if word not in stop_words]
+    
+    return ' '.join(tokens)
+
+# Preprocess the text
+data['text_clean'] = data['full_text'].apply(preprocess_text)
+
+# Step 3: Extract key terms using CountVectorizer (use all text data)
+vectorizer = CountVectorizer(max_features=50, stop_words='english')
+
+# Extract key terms
+terms = vectorizer.fit_transform(data['text_clean'])
+terms = vectorizer.get_feature_names()  # Use get_feature_names() for older scikit-learn versions
+
+# Step 4: Visualize the key terms using WordCloud
+def plot_wordcloud(terms, title):
+    wordcloud = WordCloud(width=800, height=400, background_color='white').generate(' '.join(terms))
+    plt.figure(figsize=(10, 5))
+    plt.imshow(wordcloud, interpolation='bilinear')
+    plt.title(title)
+    plt.axis('off')
+    plt.show()
+
+plot_wordcloud(terms, 'Top Terms in Text Data')
+
+# Step 5: Topic Modeling using Latent Dirichlet Allocation (LDA)
+def perform_lda(text_data, num_topics=5):
+    vectorizer = CountVectorizer(stop_words='english')
+    dtm = vectorizer.fit_transform(text_data)  # Document-Term Matrix
+    lda = LatentDirichletAllocation(n_components=num_topics, random_state=42)
+    lda.fit(dtm)
+    
+    return lda, vectorizer, dtm
+
+# Perform LDA on all text data
+lda, vectorizer_lda ,dtm = perform_lda(data['text_clean'])
+
+# Step 6: Display the topics
+def print_topics(lda, vectorizer, num_words=10):
+    terms = vectorizer.get_feature_names()  # Use get_feature_names() here as well
+    for index, topic in enumerate(lda.components_):
+        top_terms_idx = topic.argsort()[-num_words:][::-1]
+        top_terms = [terms[i] for i in top_terms_idx]
+        print(f"Topic #{index + 1}: {', '.join(top_terms)}")
+
+print("\nIdentified Topics:")
+print_topics(lda, vectorizer_lda)
+
+# Step 7: Sentiment Analysis using TextBlob
+def sentiment_analysis(text):
+    blob = TextBlob(text)
+    polarity = blob.sentiment.polarity
+    if polarity > 0:
+        return 'Positive'
+    elif polarity < 0:
+        return 'Negative'
+    else:
+        return 'Neutral'
+
+# Apply sentiment analysis
+data['sentiment'] = data['text_clean'].apply(sentiment_analysis)
+
+# Visualize sentiment distribution
+sns.countplot(data=data, x='sentiment', palette='viridis')
+plt.title('Sentiment Distribution')
+plt.show()
+
+# Step 8: Compare key terms frequency (Optional)
+def plot_term_frequencies(terms):
+    term_freq = pd.Series(terms).value_counts()
+    term_freq.head(20).plot(kind='barh', figsize=(10, 6), color='#1f77b4')
+    plt.title("Top 20 Terms Frequency")
+    plt.xlabel('Frequency')
+    plt.ylabel('Term')
+    plt.show()
+
+plot_term_frequencies(terms)
+
+# Step 9: Topic Distribution across the dataset (LDA Model output)
+def plot_topic_distribution(lda, dtm):
+    topic_distribution = lda.transform(dtm)  # Get topic distribution per document
+    topic_df = pd.DataFrame(topic_distribution, columns=[f'Topic {i+1}' for i in range(lda.n_components)])
+    topic_df['Document'] = data['full_text']  # Add the original document text
+    topic_df = topic_df.T
+    topic_df = topic_df.sort_values(by=topic_df.mean(axis=1).values, axis=1, ascending=False)  # Sort topics by their mean score
+    
+    # Visualize topic distribution
+    sns.heatmap(topic_df, cmap='viridis', annot=True, cbar=True)
+    plt.title('Topic Distribution')
+    plt.show()
+
+plot_topic_distribution(lda, dtm)
+
+# Step 10: KMeans Clustering on LDA topics
+def kmeans_clustering_on_topics(lda, dtm, n_clusters=3):
+    topic_distribution = lda.transform(dtm)  # Get topic distribution per document
+    kmeans = KMeans(n_clusters=n_clusters, random_state=42)
+    cluster_labels = kmeans.fit_predict(topic_distribution)
+    
+    # Add clusters to the data
+    data['cluster'] = cluster_labels
+    sns.countplot(x='cluster', data=data, palette='Set2')
+    plt.title('KMeans Clustering of Topics')
+    plt.show()
+
+kmeans_clustering_on_topics(lda, dtm)
+
+# Step 11: WordCloud for each topic in LDA
+def plot_topic_wordcloud(lda, vectorizer, num_words=15):
+    terms = vectorizer.get_feature_names()  # Feature names (words)
+    for i, topic in enumerate(lda.components_):
+        top_terms_idx = topic.argsort()[-num_words:][::-1]
+        top_terms = [terms[i] for i in top_terms_idx]
+        title = f"Topic #{i+1}"
+        plot_wordcloud(top_terms, title)
+
+plot_topic_wordcloud(lda, vectorizer_lda)
+
+# Step 12: Interactive Plotly Visualization for Topic Distribution
+def interactive_topic_distribution(lda, dtm):
+    topic_distribution = lda.transform(dtm)
+    topic_df = pd.DataFrame(topic_distribution, columns=[f'Topic {i+1}' for i in range(lda.n_components)])
+    topic_df['Document'] = data['full_text']
+    
+    fig = px.scatter(topic_df, x='Topic 1', y='Topic 2', color='Document', title="Topic Distribution across Documents")
+    fig.show()
+
+interactive_topic_distribution(lda, dtm)
+
+
+
+
+
+Sentiment Analysis:
+
+Added sentiment analysis using TextBlob to categorize each document into Positive, Negative, or Neutral based on its polarity.
+Visualizes sentiment distribution in the dataset using a count plot.
+Topic Distribution:
+
+Added a heatmap to show how topics are distributed across the dataset.
+Allows you to visually analyze which topics are dominant in various documents.
+Clustering:
+
+Performs K-Means clustering on the topic distributions to uncover further patterns and similarities in the dataset.
+Visualizes the clustering using a count plot.
+Advanced WordCloud:
+
+Generates separate word clouds for each topic identified by the LDA model, giving a more detailed look at the topic terms.
+Interactive Plot:
+
+Using Plotly, an interactive scatter plot is generated to visualize how topics relate to one another across documents.

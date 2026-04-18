@@ -1,0 +1,12 @@
+pandas==1.5.3
+nltk==3.8.1
+textblob==0.17.1
+scikit-learn==1.2.2
+plotly==5.17.0
+wordcloud==1.9.2
+matplotlib==3.7.1
+tqdm==4.66.1
+numpy==1.23.5
+threadpoolctl==3.1.0
+joblib==1.2.0
+tk==0.1.0
